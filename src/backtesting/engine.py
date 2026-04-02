@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime
 from typing import Sequence, Dict
 
@@ -10,7 +11,7 @@ from .controller import AgentController
 from .trader import TradeExecutor
 from .metrics import PerformanceMetricsCalculator
 from .portfolio import Portfolio
-from .types import PerformanceMetrics, PortfolioValuePoint
+from .types import BacktestRealismConfig, PerformanceMetrics, PortfolioValuePoint
 from .valuation import calculate_portfolio_value, compute_exposures
 from .output import OutputBuilder
 from .benchmarks import BenchmarkCalculator
@@ -44,6 +45,7 @@ class BacktestEngine:
         model_provider: str,
         selected_analysts: list[str] | None,
         initial_margin_requirement: float,
+        realism_config: BacktestRealismConfig | None = None,
     ) -> None:
         self._agent = agent
         self._tickers = tickers
@@ -54,12 +56,24 @@ class BacktestEngine:
         self._model_provider = model_provider
         self._selected_analysts = selected_analysts
 
+        base_realism = realism_config or BacktestRealismConfig()
+        effective_maintenance_margin = (
+            float(base_realism.maintenance_margin_requirement)
+            if base_realism.maintenance_margin_requirement is not None
+            else (float(initial_margin_requirement) if initial_margin_requirement > 0 else 0.5)
+        )
+        self._realism_config = replace(
+            base_realism,
+            maintenance_margin_requirement=effective_maintenance_margin,
+        )
+
         self._portfolio = Portfolio(
             tickers=tickers,
             initial_cash=initial_capital,
             margin_requirement=initial_margin_requirement,
+            maintenance_margin_requirement=effective_maintenance_margin,
         )
-        self._executor = TradeExecutor()
+        self._executor = TradeExecutor(realism_config=self._realism_config)
         self._agent_controller = AgentController()
         self._perf = PerformanceMetricsCalculator()
         self._results = OutputBuilder(initial_capital=self._initial_capital)
@@ -92,6 +106,59 @@ class BacktestEngine:
         # Preload data for SPY for benchmark comparison
         get_prices("SPY", self._start_date, self._end_date)
 
+
+    def _accrue_daily_short_financing(self, current_prices: Dict[str, float]) -> float:
+        rate = max(0.0, float(self._realism_config.short_borrow_annual_rate))
+        if rate <= 0.0:
+            return 0.0
+
+        total_cost = 0.0
+        for ticker, pos in self._portfolio.get_positions().items():
+            short_qty = int(pos["short"])
+            price = float(current_prices.get(ticker, 0.0))
+            if short_qty <= 0 or price <= 0:
+                continue
+            short_market_value = short_qty * price
+            daily_cost = short_market_value * rate / 252.0
+            total_cost += self._portfolio.accrue_short_financing(ticker, daily_cost)
+        return total_cost
+
+    def _maintenance_margin_state(self, current_prices: Dict[str, float]) -> tuple[float, float, float]:
+        equity = calculate_portfolio_value(self._portfolio, current_prices)
+        exposures = compute_exposures(self._portfolio, current_prices)
+        short_exposure = float(exposures["Short Exposure"])
+        requirement = short_exposure * max(0.0, float(self._realism_config.maintenance_margin_requirement))
+        return equity, short_exposure, requirement
+
+    def _enforce_maintenance_margin(self, current_prices: Dict[str, float]) -> None:
+        while True:
+            equity, short_exposure, requirement = self._maintenance_margin_state(current_prices)
+            deficit = requirement - equity
+            if deficit <= 1e-9:
+                return
+
+            candidates = []
+            for ticker, pos in self._portfolio.get_positions().items():
+                price = float(current_prices.get(ticker, 0.0))
+                short_qty = int(pos["short"])
+                if short_qty > 0 and price > 0:
+                    candidates.append((ticker, short_qty * price, short_qty, price))
+
+            if not candidates:
+                return
+
+            ticker, _, short_qty, price = max(candidates, key=lambda item: item[1])
+            cover_qty = max(1, short_qty)
+            executed_qty = self._executor.execute_trade(ticker, "cover", cover_qty, price, self._portfolio)
+            if executed_qty <= 0:
+                return
+            self._portfolio.record_liquidation_event({
+                "ticker": ticker,
+                "reason": "maintenance_margin",
+                "quantity": executed_qty,
+                "price": price,
+                "deficit_before": deficit,
+            })
 
     def run_backtest(self) -> PerformanceMetrics:
         self._prefetch_data()
@@ -142,12 +209,16 @@ class BacktestEngine:
             decisions = agent_output["decisions"]
 
             executed_trades: Dict[str, int] = {}
+            self._accrue_daily_short_financing(current_prices)
+
             for ticker in self._tickers:
                 d = decisions.get(ticker, {"action": "hold", "quantity": 0})
                 action = d.get("action", "hold")
                 qty = d.get("quantity", 0)
                 executed_qty = self._executor.execute_trade(ticker, action, qty, current_prices[ticker], self._portfolio)
                 executed_trades[ticker] = executed_qty
+
+            self._enforce_maintenance_margin(current_prices)
 
             total_value = calculate_portfolio_value(self._portfolio, current_prices)
             exposures = compute_exposures(self._portfolio, current_prices)

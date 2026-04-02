@@ -7,6 +7,24 @@ import numpy as np
 import pandas as pd
 from src.utils.api_key import get_api_key_from_state
 
+def calculate_macro_risk_multiplier(macro_signal: dict | None) -> float:
+    signal = (macro_signal or {}).get("signal")
+    if signal == "bearish":
+        return 0.8
+    if signal == "bullish":
+        return 1.05
+    return 1.0
+
+
+def calculate_sector_risk_multiplier(sector_signal: dict | None) -> float:
+    signal = (sector_signal or {}).get("signal")
+    if signal == "bearish":
+        return 0.85
+    if signal == "bullish":
+        return 1.05
+    return 1.0
+
+
 ##### Risk Management Agent #####
 def risk_management_agent(state: AgentState, agent_id: str = "risk_management_agent"):
     """Controls position sizing based on volatility-adjusted risk factors for multiple tickers."""
@@ -160,8 +178,12 @@ def risk_management_agent(state: AgentState, agent_id: str = "risk_management_ag
                     ]
                     corr_multiplier = calculate_correlation_multiplier(avg_corr)
         
-        # Combine volatility and correlation adjustments
-        combined_limit_pct = vol_adjusted_limit_pct * corr_multiplier
+        # Combine volatility, correlation, macro, and sector adjustments
+        macro_signal = (data.get("analyst_signals", {}).get("macro_regime_agent", {}) or {}).get(ticker, {})
+        macro_multiplier = calculate_macro_risk_multiplier(macro_signal)
+        sector_signal = (data.get("analyst_signals", {}).get("sector_context_agent", {}) or {}).get(ticker, {})
+        sector_multiplier = calculate_sector_risk_multiplier(sector_signal)
+        combined_limit_pct = vol_adjusted_limit_pct * corr_multiplier * macro_multiplier * sector_multiplier
         # Convert to dollar position limit
         position_limit = total_portfolio_value * combined_limit_pct
         
@@ -190,7 +212,9 @@ def risk_management_agent(state: AgentState, agent_id: str = "risk_management_ag
                 "position_limit": float(position_limit),
                 "remaining_limit": float(remaining_position_limit),
                 "available_cash": float(portfolio.get("cash", 0)),
-                "risk_adjustment": f"Volatility x Correlation adjusted: {combined_limit_pct:.1%} (base {vol_adjusted_limit_pct:.1%})"
+                "macro_multiplier": float(macro_multiplier),
+                "sector_multiplier": float(sector_multiplier),
+                "risk_adjustment": f"Vol x Corr x Macro x Sector: {combined_limit_pct:.1%} (base {vol_adjusted_limit_pct:.1%})"
             },
         }
         

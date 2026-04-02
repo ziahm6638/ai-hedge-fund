@@ -140,3 +140,24 @@ def test_zero_or_negative_quantity_is_noop(portfolio: Portfolio, action: str) ->
     assert after == before
 
 
+def test_accrue_short_financing_reduces_cash_and_tracks_total_cost() -> None:
+    p = Portfolio(tickers=["AAPL"], initial_cash=10_000.0, margin_requirement=0.5)
+    p.apply_short_open("AAPL", 10, 100.0)
+
+    charged = p.accrue_short_financing("AAPL", daily_cost=5.25)
+    snap = p.get_snapshot()
+
+    assert charged == pytest.approx(5.25)
+    assert snap["cash"] == pytest.approx(10_494.75)
+    assert snap["financing_costs_paid"] == pytest.approx(5.25)
+
+
+def test_record_liquidation_event_appends_event() -> None:
+    p = Portfolio(tickers=["AAPL"], initial_cash=10_000.0, margin_requirement=0.5)
+
+    p.record_liquidation_event({"ticker": "AAPL", "reason": "maintenance_margin"})
+    snap = p.get_snapshot()
+
+    assert snap["liquidation_events"] == [{"ticker": "AAPL", "reason": "maintenance_margin"}]
+
+

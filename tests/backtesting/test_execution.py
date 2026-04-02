@@ -1,3 +1,4 @@
+from src.backtesting.portfolio import Portfolio
 from src.backtesting.trader import TradeExecutor
 
 
@@ -24,4 +25,52 @@ def test_trade_executor_guards_and_unknown_action(portfolio):
     assert ex.execute_trade("AAPL", "buy", 0, 10.0, portfolio) == 0
     assert ex.execute_trade("AAPL", "buy", -5, 10.0, portfolio) == 0
     assert ex.execute_trade("AAPL", "unknown", 10, 10.0, portfolio) == 0
+
+
+def test_buy_uses_higher_effective_fill_price_when_friction_enabled():
+    from src.backtesting.types import BacktestRealismConfig
+
+    portfolio = Portfolio(tickers=["AAPL"], initial_cash=10_000.0, margin_requirement=0.5)
+    ex = TradeExecutor(realism_config=BacktestRealismConfig(spread_bps=10, slippage_bps=20))
+
+    qty = ex.execute_trade("AAPL", "buy", 10, 100.0, portfolio)
+    snap = portfolio.get_snapshot()
+
+    assert qty == 10
+    assert snap["positions"]["AAPL"]["long_cost_basis"] > 100.0
+
+
+def test_short_uses_lower_effective_fill_price_when_friction_enabled():
+    from src.backtesting.types import BacktestRealismConfig
+
+    portfolio = Portfolio(tickers=["AAPL"], initial_cash=10_000.0, margin_requirement=0.5)
+    ex = TradeExecutor(realism_config=BacktestRealismConfig(spread_bps=10, slippage_bps=20))
+
+    qty = ex.execute_trade("AAPL", "short", 10, 100.0, portfolio)
+    snap = portfolio.get_snapshot()
+
+    assert qty == 10
+    assert snap["positions"]["AAPL"]["short_cost_basis"] < 100.0
+
+
+def test_trading_costs_tracked_when_friction_enabled():
+    from src.backtesting.types import BacktestRealismConfig
+
+    portfolio = Portfolio(tickers=["AAPL"], initial_cash=10_000.0, margin_requirement=0.5)
+    ex = TradeExecutor(realism_config=BacktestRealismConfig(spread_bps=10, slippage_bps=20))
+
+    ex.execute_trade("AAPL", "buy", 10, 100.0, portfolio)
+    snap = portfolio.get_snapshot()
+
+    assert snap["trading_costs_paid"] > 0.0
+
+
+def test_zero_friction_config_accumulates_no_trading_costs():
+    portfolio = Portfolio(tickers=["AAPL"], initial_cash=10_000.0, margin_requirement=0.5)
+    ex = TradeExecutor()
+
+    ex.execute_trade("AAPL", "buy", 10, 100.0, portfolio)
+    snap = portfolio.get_snapshot()
+
+    assert snap["trading_costs_paid"] == 0.0
 
