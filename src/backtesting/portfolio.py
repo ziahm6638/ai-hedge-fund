@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Dict, Mapping
 from types import MappingProxyType
 
-from .types import PortfolioSnapshot, PositionState, TickerRealizedGains
+from .types import LiquidationEvent, PortfolioSnapshot, PositionState, TickerRealizedGains
 
 
 class Portfolio:
@@ -20,11 +20,16 @@ class Portfolio:
         tickers: list[str],
         initial_cash: float,
         margin_requirement: float,
+        maintenance_margin_requirement: float | None = None,
     ) -> None:
         self._portfolio: PortfolioSnapshot = {
             "cash": float(initial_cash),
             "margin_used": 0.0,
             "margin_requirement": float(margin_requirement),
+            "maintenance_margin_requirement": float(maintenance_margin_requirement if maintenance_margin_requirement is not None else margin_requirement),
+            "trading_costs_paid": 0.0,
+            "financing_costs_paid": 0.0,
+            "liquidation_events": [],
             "positions": {
                 ticker: {
                     "long": 0,
@@ -60,6 +65,10 @@ class Portfolio:
             "cash": float(self._portfolio["cash"]),
             "margin_used": float(self._portfolio["margin_used"]),
             "margin_requirement": float(self._portfolio["margin_requirement"]),
+            "maintenance_margin_requirement": float(self._portfolio.get("maintenance_margin_requirement", self._portfolio["margin_requirement"])),
+            "trading_costs_paid": float(self._portfolio.get("trading_costs_paid", 0.0)),
+            "financing_costs_paid": float(self._portfolio.get("financing_costs_paid", 0.0)),
+            "liquidation_events": [dict(event) for event in self._portfolio.get("liquidation_events", [])],
             "positions": positions_copy,
             "realized_gains": gains_copy,
         }
@@ -75,6 +84,9 @@ class Portfolio:
 
     def get_positions(self) -> Mapping[str, PositionState]:
         return MappingProxyType(self._portfolio["positions"])  # type: ignore[arg-type]
+
+    def set_maintenance_margin_requirement(self, value: float) -> None:
+        self._portfolio["maintenance_margin_requirement"] = float(value)
 
     def get_realized_gains(self) -> Mapping[str, TickerRealizedGains]:
         return MappingProxyType(self._portfolio["realized_gains"])  # type: ignore[arg-type]
@@ -192,4 +204,21 @@ class Portfolio:
             position["short_cost_basis"] = 0.0
             position["short_margin_used"] = 0.0
         return quantity
+
+    def accrue_short_financing(self, ticker: str, daily_cost: float) -> float:
+        cost = max(0.0, float(daily_cost))
+        if cost <= 0.0:
+            return 0.0
+        self._portfolio["cash"] -= cost
+        self._portfolio["financing_costs_paid"] = float(self._portfolio.get("financing_costs_paid", 0.0)) + cost
+        return cost
+
+    def record_trading_cost(self, cost: float) -> None:
+        amount = max(0.0, float(cost))
+        if amount > 0:
+            self._portfolio["trading_costs_paid"] = float(self._portfolio.get("trading_costs_paid", 0.0)) + amount
+
+    def record_liquidation_event(self, event: LiquidationEvent | dict) -> None:
+        events = self._portfolio.setdefault("liquidation_events", [])
+        events.append(dict(event))
 

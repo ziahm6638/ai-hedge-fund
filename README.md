@@ -15,13 +15,15 @@ This system employs several agents working together:
 9. Phil Fisher Agent - Meticulous growth investor who uses deep "scuttlebutt" research 
 10. Rakesh Jhunjhunwala Agent - The Big Bull of India
 11. Stanley Druckenmiller Agent - Macro legend who hunts for asymmetric opportunities with growth potential
-12. Warren Buffett Agent - The oracle of Omaha, seeks wonderful companies at a fair price
-13. Valuation Agent - Calculates the intrinsic value of a stock and generates trading signals
-14. Sentiment Agent - Analyzes market sentiment and generates trading signals
-15. Fundamentals Agent - Analyzes fundamental data and generates trading signals
-16. Technicals Agent - Analyzes technical indicators and generates trading signals
-17. Risk Manager - Calculates risk metrics and sets position limits
-18. Portfolio Manager - Makes final trading decisions and generates orders
+12. Macro Regime Agent - Uses free macro proxies like SP500, VIX, and 10Y yields to classify the market as risk-on, neutral, or risk-off
+13. Sector Context Agent - Tracks GICS sector ETF trends (XLK, XLF, XLE, etc.) to classify whether each ticker's sector is bullish, neutral, or bearish
+13. Warren Buffett Agent - The oracle of Omaha, seeks wonderful companies at a fair price
+14. Valuation Agent - Calculates the intrinsic value of a stock and generates trading signals
+15. Sentiment Agent - Analyzes market sentiment and generates trading signals
+16. Fundamentals Agent - Analyzes fundamental data and generates trading signals
+17. Technicals Agent - Analyzes technical indicators and generates trading signals
+18. Risk Manager - Calculates risk metrics and sets position limits
+19. Portfolio Manager - Makes final trading decisions and generates orders
 
 <img width="1042" alt="Screenshot 2025-03-22 at 6 19 07 PM" src="https://github.com/user-attachments/assets/cbae3dcf-b571-490d-b0ad-3f0f035ac0d4" />
 

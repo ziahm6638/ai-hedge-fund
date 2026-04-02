@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Dict, Mapping, Optional, Sequence, TypedDict, Literal
 from enum import Enum
@@ -35,7 +36,15 @@ class TickerRealizedGains(TypedDict):
     short: float
 
 
-class PortfolioSnapshot(TypedDict):
+class LiquidationEvent(TypedDict, total=False):
+    ticker: str
+    reason: str
+    quantity: int
+    price: float
+    deficit_before: float
+
+
+class PortfolioSnapshot(TypedDict, total=False):
     """Snapshot of portfolio state.
 
     The structure mirrors the existing dict used by the current Backtester
@@ -45,8 +54,12 @@ class PortfolioSnapshot(TypedDict):
     cash: float
     margin_used: float
     margin_requirement: float
+    maintenance_margin_requirement: float
     positions: Dict[str, PositionState]
     realized_gains: Dict[str, TickerRealizedGains]
+    trading_costs_paid: float
+    financing_costs_paid: float
+    liquidation_events: list[LiquidationEvent]
 
 
 # DataFrame alias for clarity in interfaces
@@ -69,6 +82,14 @@ AgentSignals = Dict[str, Dict[str, AnalystSignal]]
 class AgentOutput(TypedDict):
     decisions: AgentDecisions
     analyst_signals: AgentSignals
+
+
+@dataclass
+class BacktestRealismConfig:
+    spread_bps: float = 0.0
+    slippage_bps: float = 0.0
+    short_borrow_annual_rate: float = 0.0
+    maintenance_margin_requirement: float | None = None
 
 
 # Use functional style to allow keys with spaces to mirror current code
